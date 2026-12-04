@@ -1,0 +1,147 @@
+/* ===== 园集 CampusLink 移动端全局样式 ===== */
+:root {
+  --primary: #4F7CFF;
+  --primary-dark: #3561D9;
+  --accent: #FF8A3D;
+  --green: #22C55E;
+  --red: #F4525B;
+  --bg: #F4F6FB;
+  --card: #FFFFFF;
+  --text: #1D2433;
+  --text-2: #6B7280;
+  --text-3: #9CA3AF;
+  --line: #EEF1F6;
+  --radius: 16px;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body { height: 100%; }
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Helvetica Neue", sans-serif;
+  background: #E9EDF4;
+  color: var(--text);
+}
+
+a { text-decoration: none; color: inherit; }
+button { font-family: inherit; border: none; cursor: pointer; }
+img { display: block; }
+input, textarea, select { font-family: inherit; }
+
+/* ===== 手机容器：桌面预览居中，移动端全屏 ===== */
+.phone-stage {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.phone-frame {
+  width: 100%;
+  max-width: 390px;
+  height: 100vh;
+  max-height: 844px;
+  background: var(--bg);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.phone-screen {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-bottom: 82px;
+}
+.phone-screen::-webkit-scrollbar { width: 0; }
+
+@media (min-width: 480px) {
+  .phone-stage { padding: 32px 16px; }
+  .phone-frame {
+    border-radius: 40px;
+    box-shadow: 0 24px 60px rgba(20, 35, 80, .22), 0 0 0 10px #1B2333;
+    height: 844px;
+  }
+}
+
+/* 状态栏（原型装饰） */
+.statusbar {
+  height: 44px;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 24px; font-size: 14px; font-weight: 600; flex-shrink: 0;
+}
+
+/* 顶部导航 */
+.navbar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 8px 16px 12px; flex-shrink: 0;
+}
+.navbar .title { font-size: 18px; font-weight: 700; }
+.navbar .back {
+  width: 34px; height: 34px; border-radius: 12px; background: #fff;
+  display: flex; align-items: center; justify-content: center; font-size: 18px; color: var(--text);
+}
+.nav-action { font-size: 14px; color: var(--primary); font-weight: 600; }
+
+/* 卡片 */
+.card {
+  background: var(--card); border-radius: var(--radius);
+  margin: 0 16px 14px; overflow: hidden;
+}
+.section-title {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 18px 16px 10px;
+}
+.section-title h3 { font-size: 16px; font-weight: 700; }
+
+/* 标签 */
+.tag {
+  display: inline-flex; align-items: center; font-size: 11px;
+  padding: 2px 8px; border-radius: 6px; background: #EEF3FF; color: var(--primary);
+}
+.tag.orange { background: #FFF1E8; color: var(--accent); }
+.tag.green { background: #E8F8EE; color: var(--green); }
+.tag.red { background: #FDECEE; color: var(--red); }
+.tag.gray { background: #F1F3F7; color: var(--text-2); }
+
+/* 按钮 */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 44px; padding: 0 22px; border-radius: 22px;
+  background: var(--primary); color: #fff; font-size: 15px; font-weight: 600;
+}
+.btn.block { width: 100%; }
+.btn.ghost { background: #EEF3FF; color: var(--primary); }
+.btn.sm { height: 32px; padding: 0 14px; border-radius: 16px; font-size: 13px; }
+
+/* 头像 */
+.avatar {
+  width: 40px; height: 40px; border-radius: 50%;
+  background: linear-gradient(135deg, #B9D0FF, #7FA8FF);
+  display: flex; align-items: center; justify-content: center;
+  color: #fff; font-weight: 600; flex-shrink: 0;
+}
+.avatar.sm { width: 30px; height: 30px; font-size: 12px; }
+
+/* 搜索框 */
+.search {
+  margin: 0 16px 14px; height: 42px; background: #fff; border-radius: 21px;
+  display: flex; align-items: center; gap: 8px; padding: 0 16px;
+  color: var(--text-3); font-size: 14px;
+}
+
+/* 渐变占位图 */
+.ph { background: linear-gradient(135deg, #DCE7FF, #B9D0FF); border-radius: 12px; }
+.ph.warm { background: linear-gradient(135deg, #FFE3CC, #FFC29A); }
+.ph.green { background: linear-gradient(135deg, #C9F2D8, #8FE6AE); }
+.ph.purple { background: linear-gradient(135deg, #E6D8FF, #C9AFF5); }
+.ph.gray { background: linear-gradient(135deg, #EEF1F6, #DDE3EC); }
+
+/* 列表行 */
+.row { display: flex; align-items: center; gap: 12px; padding: 14px 16px; }
+.row + .row { border-top: 1px solid var(--line); }
+
+/* Element Plus 移动端微调 */
+.el-button { font-weight: 600; }
+.el-input__wrapper, .el-textarea__inner { border-radius: 12px; }
