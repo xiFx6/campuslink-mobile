@@ -133,7 +133,15 @@ const handleVote = async (id, optionId) => {
 
 const handleDelete = async (id) => {
   try {
-    await ElMessageBox.confirm('确定删除这条帖子？', '提示', { type: 'warning' })
+    await ElMessageBox.confirm('删除后无法恢复，确定删除？', {
+      title: '删除帖子',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消',
+      type: 'warning',
+      customClass: 'app-confirm',
+      confirmButtonClass: 'confirm-danger',
+      closeOnClickModal: false
+    })
   } catch (e) {
     return // 取消删除
   }

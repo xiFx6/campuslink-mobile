@@ -145,3 +145,14 @@ input, textarea, select { font-family: inherit; }
 /* Element Plus 移动端微调 */
 .el-button { font-weight: 600; }
 .el-input__wrapper, .el-textarea__inner { border-radius: 12px; }
+
+/* ===== 删除确认弹窗（ElMessageBox 会 teleport 到 body，scoped 匹配不到，只能全局） ===== */
+.app-confirm { border-radius: 16px; padding: 22px 20px 18px; width: 320px; }
+.app-confirm .el-message-box__title { font-size: 16px; font-weight: 600; }
+.app-confirm .el-message-box__content { font-size: 14px; color: #666; padding-top: 12px; }
+.app-confirm .el-message-box__btns { padding-top: 20px; gap: 10px; }
+.app-confirm .el-button { border-radius: 10px; padding: 9px 22px; font-size: 14px; margin: 0; }
+.app-confirm .confirm-danger {
+  background: #ff5a5f; border-color: #ff5a5f; color: #fff;
+}
+.app-confirm .confirm-danger:hover { background: #ff4147; border-color: #ff4147; }

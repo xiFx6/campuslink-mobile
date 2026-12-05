@@ -56,24 +56,58 @@
         </div>
       </div>
 
-      <div class="card">
-        <div class="cm-title">评论 ({{ post.comments.length }})</div>
+      <div class="card cm-card">
+        <div class="cm-title">评论 ({{ post.commentCount }})</div>
+
         <div class="cm-item" v-for="c in post.comments" :key="c.id">
-          <img v-if="c.author?.avatar" class="avatar sm" :src="c.author.avatar" :alt="c.author?.name" />
-          <div v-else class="avatar sm">{{ c.author?.name?.[0] }}</div>
+          <img v-if="c.author.avatar" class="avatar sm" :src="c.author.avatar" :alt="c.author.name" />
+          <div v-else class="avatar sm">{{ c.author.name?.[0] }}</div>
           <div class="cm-body">
             <div class="cm-top">
-              <span class="cm-name">{{ c.author?.name }}</span>
+              <span class="cm-name">{{ c.author.name }}</span>
               <span class="cm-time">{{ c.createdAt }}</span>
             </div>
             <div class="cm-text">{{ c.content }}</div>
+
+            <div class="cm-ops">
+              <span class="cm-op" @click="startReply(c)">回复</span>
+              <span v-if="c.author.id === CURRENT_USER.id" class="cm-op danger" @click="handleDeleteComment(c.id)">删除</span>
+            </div>
+
+            <div class="cm-replies" v-if="c.replies.length">
+              <div class="cm-reply" v-for="r in c.replies" :key="r.id">
+                <img v-if="r.author.avatar" class="avatar" :src="r.author.avatar" :alt="r.author.name" />
+                <div v-else class="avatar">{{ r.author.name?.[0] }}</div>
+                <div class="cm-reply-body">
+                  <div class="cm-top">
+                    <span class="cm-name">{{ r.author.name }}</span>
+                    <span class="cm-time">{{ r.createdAt }}</span>
+                  </div>
+                  <div class="cm-text">
+                    <span class="cm-reply-to">回复 @{{ r.replyTo }}：</span>{{ r.content }}
+                  </div>
+                  <div class="cm-ops" v-if="r.author.id === CURRENT_USER.id">
+                    <span class="cm-op danger" @click="handleDeleteComment(r.id)">删除</span>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
 
-      <div class="comment-bar">
-        <el-input v-model="draft" placeholder="写下你的评论..." />
-        <button class="btn sm" :disabled="sending" @click="send">发送</button>
+      <div class="comment-bar-wrap">
+        <div class="reply-tip" v-if="replyTarget">
+          <span>回复 @{{ replyTarget.replyTo }}</span>
+          <span class="reply-tip-close" @click="cancelReply">✕</span>
+        </div>
+        <div class="comment-bar">
+          <el-input
+            v-model="draft"
+            :placeholder="replyTarget ? `回复 @${replyTarget.replyTo}` : '写下你的评论...'"
+          />
+          <button class="btn sm" :disabled="sending" @click="send">发送</button>
+        </div>
       </div>
     </template>
   </div>
@@ -83,7 +117,7 @@
 import { ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getPostById, toggleLike, addComment, vote, removePost, CURRENT_USER } from '@/mock/postMock'
+import { getPostById, toggleLike, addComment, deleteComment, vote, removePost, CURRENT_USER } from '@/mock/postMock'
 
 const route = useRoute()
 const router = useRouter()
@@ -91,6 +125,8 @@ const post = ref(null)
 const loading = ref(true)
 const sending = ref(false)
 const draft = ref('')
+/** 回复目标：{ parentId: 顶层评论 id, replyTo: 被回复人名字 }，null 表示普通评论 */
+const replyTarget = ref(null)
 
 /** 投票选项按票数占比换算百分比 */
 const votePct = (v) => {
@@ -151,7 +187,15 @@ const handleVote = async (optionId) => {
 const handleDeletePost = async () => {
   if (!post.value) return
   try {
-    await ElMessageBox.confirm('确定删除这条帖子？', '提示', { type: 'warning' })
+    await ElMessageBox.confirm('删除后无法恢复，确定删除？', {
+      title: '删除帖子',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消',
+      type: 'warning',
+      customClass: 'app-confirm',
+      confirmButtonClass: 'confirm-danger',
+      closeOnClickModal: false
+    })
   } catch (e) {
     return // 取消删除
   }
@@ -170,18 +214,58 @@ const send = async () => {
 
   sending.value = true
   try {
-    const comment = await addComment(post.value.id, draft.value)
+    const comment = await addComment(
+      post.value.id,
+      draft.value,
+      replyTarget.value?.parentId ?? null,
+      replyTarget.value?.replyTo ?? null
+    )
     if (!comment) {
       ElMessage.warning('评论失败，请稍后再试')
       return
     }
     draft.value = ''
+    replyTarget.value = null
     await loadPost()
     ElMessage.success('评论已发布')
   } catch (e) {
     ElMessage.error('评论失败，请稍后再试')
   } finally {
     sending.value = false
+  }
+}
+
+/** 点「回复」：记录父评论 id 与被回复人名字，输入框切到回复态 */
+const startReply = (c) => {
+  replyTarget.value = { parentId: c.id, replyTo: c.author.name }
+}
+
+const cancelReply = () => {
+  replyTarget.value = null
+}
+
+const handleDeleteComment = async (commentId) => {
+  if (!post.value) return
+  try {
+    await ElMessageBox.confirm('删除后无法恢复，确定删除？', {
+      title: '删除评论',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消',
+      type: 'warning',
+      customClass: 'app-confirm',
+      confirmButtonClass: 'confirm-danger',
+      closeOnClickModal: false
+    })
+  } catch (e) {
+    return // 取消删除
+  }
+  try {
+    const res = await deleteComment(post.value.id, commentId)
+    if (!res.ok) return ElMessage.warning('删除失败，请稍后再试')
+    ElMessage.success('已删除')
+    await loadPost()
+  } catch (e) {
+    ElMessage.error('删除失败，请稍后再试')
   }
 }
 </script>
@@ -232,15 +316,36 @@ const send = async () => {
 .post-foot { display: flex; gap: 22px; font-size: 12px; color: var(--text-3); border-top: 1px solid var(--line); padding-top: 12px; }
 .post-foot .like { cursor: pointer; }
 .post-foot .liked { color: var(--primary); font-weight: 600; }
-.cm-title { font-size: 15px; font-weight: 700; margin-bottom: 4px; }
-.cm-item { display: flex; gap: 10px; padding: 12px 0; }
-.cm-item + .cm-item { border-top: 1px solid #f0f0f0; }
+.cm-card { padding: 16px; }
+.cm-title { font-size: 15px; font-weight: 600; margin-bottom: 12px; }
+.cm-item { display: flex; gap: 10px; }
+.cm-item + .cm-item { border-top: 1px solid #f0f0f0; margin-top: 12px; padding-top: 12px; }
 .cm-item .avatar { width: 28px; height: 28px; object-fit: cover; }
 .cm-body { flex: 1; min-width: 0; }
 .cm-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-.cm-name { font-size: 13px; font-weight: 600; }
-.cm-time { font-size: 11px; color: var(--text-3); flex-shrink: 0; }
-.cm-text { font-size: 14px; line-height: 1.6; color: var(--text-2); margin-top: 4px; }
-.comment-bar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 10px; padding: 12px 16px; background: #fff; border-top: 1px solid var(--line); }
+.cm-name { font-size: 13px; font-weight: 600; color: #222; }
+.cm-time { font-size: 11px; color: #999; flex-shrink: 0; }
+.cm-text { font-size: 14px; line-height: 1.6; color: #333; margin-top: 4px; }
+.cm-ops { display: flex; gap: 14px; margin-top: 6px; font-size: 12px; color: #999; }
+.cm-op { cursor: pointer; }
+.cm-op.danger { color: #ff5a5f; }
+.cm-replies {
+  margin-left: 0;
+  margin-top: 8px;
+  background: #fafbfc;
+  border-radius: 8px;
+  padding: 8px 10px;
+  border-left: 2px solid #dbe4ff;
+  width: auto;
+}
+.cm-reply { display: flex; gap: 8px; }
+.cm-reply + .cm-reply { margin-top: 10px; }
+.cm-replies .avatar { width: 22px; height: 22px; font-size: 11px; object-fit: cover; }
+.cm-reply-body { flex: 1; min-width: 0; }
+.cm-reply-to { font-size: 14px; color: var(--primary); }
+.comment-bar-wrap { position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid var(--line); }
+.reply-tip { display: flex; align-items: center; justify-content: space-between; padding: 8px 16px; font-size: 12px; color: var(--primary); background: #EEF3FF; }
+.reply-tip-close { color: var(--text-3); cursor: pointer; padding: 0 4px; }
+.comment-bar { display: flex; gap: 10px; padding: 12px 16px; background: #fff; }
 .comment-bar .el-input { flex: 1; }
 </style>

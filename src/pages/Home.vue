@@ -20,18 +20,33 @@
       <RouterLink class="entry" to="/activity"><div class="eico">📅</div><div class="ename">社团活动</div></RouterLink>
     </div>
 
-    <!-- 圈子帖 -->
-    <div class="feed-card" @click="go('/post/1')">
+    <!-- 圈子帖（数据来自 @/mock/postMock） -->
+    <div class="feed-card" v-for="p in posts" :key="p.id" @click="go('/post/' + p.id)">
       <div class="feed-head">
-        <div class="avatar sm">林</div>
-        <div class="meta"><b>林小满</b><span>计算机学院 · 实名已认证</span></div>
+        <img v-if="p.author.avatar" class="avatar sm" :src="p.author.avatar" :alt="p.author.name" />
+        <div v-else class="avatar sm">{{ p.author.name?.[0] }}</div>
+        <div class="meta"><b>{{ p.author.name }}</b><span>{{ p.createdAt }}</span></div>
         <span class="tag">圈子</span>
       </div>
-      <div class="feed-text">考研搭子招募！3号楼自习室常驻，日均学习8h，求互相监督打卡 #考研互助 #自习搭子</div>
-      <div class="feed-imgs">
-        <div class="ph green"></div><div class="ph"></div><div class="ph warm"></div>
+      <div class="feed-text">{{ p.title }}，{{ p.content }}</div>
+      <div class="post-imgs" :class="`n${Math.min(p.images.length, 5)}`" v-if="p.images.length">
+        <el-image
+          v-for="(img, i) in p.images"
+          :key="i"
+          class="ph"
+          :src="img"
+          :preview-src-list="p.images"
+          :initial-index="i"
+          fit="cover"
+          preview-teleported
+          hide-on-click-modal
+          @click.stop
+        />
       </div>
-      <div class="feed-foot"><span>👍 128</span><span>💬 36</span><span>⭐ 42</span></div>
+      <div class="feed-foot">
+        <span class="like" :class="{ liked: p.liked }" @click.stop="handleLike(p.id)">👍 {{ p.likeCount }}</span>
+        <span>💬 {{ p.commentCount }}</span>
+      </div>
     </div>
 
     <!-- 闲置 -->
@@ -94,12 +109,38 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { getPosts, toggleLike } from '@/mock/postMock'
+
 const router = useRouter()
 const sheetShow = ref(false)
 const go = (p) => router.push(p)
 const pub = (p) => { sheetShow.value = false; router.push(p) }
+
+const posts = ref([])
+
+/** 首页只放最新 1 条圈子帖（保留原来硬编码 1 条的条数限制） */
+const loadPosts = async () => {
+  try {
+    const { list } = await getPosts({ page: 1, pageSize: 100 })
+    posts.value = list.slice(0, 1)
+  } catch (e) {
+    ElMessage.error('加载失败，请稍后再试')
+  }
+}
+
+onMounted(loadPosts)
+
+const handleLike = async (id) => {
+  try {
+    await toggleLike(id)
+    await loadPosts()
+  } catch (e) {
+    ElMessage.error('操作失败，请稍后再试')
+  }
+}
 </script>
 
 <style scoped>
@@ -130,7 +171,30 @@ const pub = (p) => { sheetShow.value = false; router.push(p) }
 .feed-imgs .ph { aspect-ratio: 1; }
 .feed-imgs.single { grid-template-columns: 1fr; }
 .feed-imgs.single .ph { aspect-ratio: 16/10; }
+
+/* 圈子帖图片：与 Circle.vue 完全同一套朋友圈式布局 */
+.post-imgs { display: grid; gap: 6px; margin-top: 8px; }
+.post-imgs.n1 { grid-template-columns: 1fr; width: 66%; }
+.post-imgs.n1 .ph { aspect-ratio: 4 / 3; }
+.post-imgs.n2 { grid-template-columns: repeat(2, 1fr); width: 66%; }
+.post-imgs.n2 .ph { aspect-ratio: 1; }
+.post-imgs.n3 { grid-template-columns: repeat(3, 1fr); }
+.post-imgs.n3 .ph { aspect-ratio: 1; }
+.post-imgs.n4 { grid-template-columns: repeat(2, 1fr); width: 66%; }
+.post-imgs.n4 .ph { aspect-ratio: 1; }
+.post-imgs.n5 { grid-template-columns: repeat(3, 1fr); }
+.post-imgs.n5 .ph { aspect-ratio: 1; }
+
+.post-imgs .ph {
+  display: block;
+  width: 100%;
+  object-fit: cover;
+  border-radius: 4px;
+}
+
 .feed-foot { display: flex; gap: 22px; font-size: 12px; color: var(--text-3); }
+.feed-foot .like { cursor: pointer; }
+.feed-foot .liked { color: var(--primary); font-weight: 600; }
 .price { color: var(--red); font-weight: 700; font-size: 16px; }
 .progress { height: 8px; background: #F1F3F7; border-radius: 4px; overflow: hidden; margin: 8px 0; }
 .progress i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, #4F7CFF, #7FA8FF); }

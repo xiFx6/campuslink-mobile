@@ -31,6 +31,7 @@
 
     <div class="menu">
       <div class="row" @click="$router.push('/board')"><span class="ico">📊</span>管理后台 · 数据大屏（演示入口）<span style="flex:1"></span><span class="arrow">›</span></div>
+      <div class="row" @click="$router.push('/admin')"><span class="ico">🛠</span>管理端 · 帖子管理（需登录）<span style="flex:1"></span><span class="arrow">›</span></div>
     </div>
   </div>
 </template>

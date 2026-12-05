@@ -66,15 +66,41 @@ const seedPosts = [
 
 /* ---------- 内部读写 ---------- */
 
+/** 作者归一化：老数据可能是字符串，回退成当前用户 */
+function normalizeAuthor(a) {
+  return a && typeof a === 'object'
+    ? { id: a.id, name: a.name, avatar: a.avatar }
+    : { ...CURRENT_USER }
+}
+
+/** 回复归一化：replyTo 记录被回复人名字 */
+function normalizeReply(r) {
+  return {
+    id: r.id,
+    author: normalizeAuthor(r.author),
+    content: r.content ?? '',
+    createdAt: r.createdAt ?? '',
+    replyTo: r.replyTo ?? null
+  }
+}
+
+/** 顶层评论归一化：老数据没有 replies，补成空数组 */
+function normalizeComment(c) {
+  return {
+    id: c.id,
+    author: normalizeAuthor(c.author),
+    content: c.content ?? '',
+    createdAt: c.createdAt ?? '',
+    replies: Array.isArray(c.replies) ? c.replies.map(normalizeReply) : []
+  }
+}
+
 /**
  * 统一帖子字段。老数据（缺 comments 等字段）读出来时自动补齐，
  * 保证对外始终是同一套结构。
  */
 function normalizePost(p) {
-  const author =
-    p.author && typeof p.author === 'object'
-      ? { id: p.author.id, name: p.author.name, avatar: p.author.avatar }
-      : { ...CURRENT_USER }
+  const author = normalizeAuthor(p.author)
 
   // 投票选项补齐唯一 id：同名选项必须能区分开。
   // 老数据没有 id，用 `${name}_${index}` 按位置稳定生成，反复读取不会变。
@@ -125,11 +151,12 @@ function normalizePost(p) {
     likeCount: p.likeCount ?? 0,
     commentCount: p.commentCount ?? 0,
     liked: !!p.liked,
+    pinned: !!p.pinned,
     votedOption: p.votedOption ?? null,
     maxVotesPerUser,
     myVotes,
     createdAt: p.createdAt ?? '',
-    comments: Array.isArray(p.comments) ? p.comments : []
+    comments: (Array.isArray(p.comments) ? p.comments : []).map(normalizeComment)
   }
 }
 
@@ -228,6 +255,17 @@ export async function toggleLike(id) {
   return target
 }
 
+/** 置顶 / 取消置顶（管理端用） */
+export async function togglePin(id) {
+  await sleep(120)
+  const list = readAll()
+  const target = list.find((p) => String(p.id) === String(id))
+  if (!target) return null
+  target.pinned = !target.pinned
+  writeAll(list)
+  return target
+}
+
 /**
  * 投票：给指定选项 +1 票
  * 选项按唯一 id 匹配（同名选项也不会串票），myVotes 以 id 为 key
@@ -251,24 +289,76 @@ export async function vote(postId, optionId) {
   return { ok: true, post: target }
 }
 
-/** 发表评论：追加到该帖 comments，并把 commentCount 同步 +1 */
-export async function addComment(postId, content) {
+/**
+ * 发表评论 / 回复
+ * parentCommentId 为空 → 新增顶层评论；有值 → 追加到该顶层评论的 replies
+ * replyTo 记录被回复人名字（缺省用父评论作者名）
+ * commentCount 顶层 + 回复一起算
+ * 成功返回新建的评论/回复对象，失败返回 null
+ */
+export async function addComment(postId, content, parentCommentId = null, replyTo = null) {
   await sleep(DELAY)
   const text = String(content ?? '').trim()
   if (!text) return null
   const list = readAll()
   const target = list.find((p) => String(p.id) === String(postId))
   if (!target) return null
-  const comment = {
+
+  const base = {
     id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
     author: { ...CURRENT_USER },
     content: text,
     createdAt: nowStr()
   }
-  target.comments.push(comment)
+
+  if (parentCommentId == null) {
+    const comment = { ...base, replies: [] }
+    target.comments.push(comment)
+    target.commentCount = target.commentCount + 1
+    writeAll(list)
+    return comment
+  }
+
+  const parent = target.comments.find((c) => String(c.id) === String(parentCommentId))
+  if (!parent) return null
+  const reply = { ...base, replyTo: replyTo ?? parent.author.name }
+  parent.replies.push(reply)
   target.commentCount = target.commentCount + 1
   writeAll(list)
-  return comment
+  return reply
+}
+
+/**
+ * 删除评论 / 回复
+ * 先按 id 找顶层评论（整条删除，含其 replies），再遍历 replies 找单条回复
+ * 同步扣减 commentCount，返回 { ok: true, post } / { ok: false, reason }
+ */
+export async function deleteComment(postId, commentId) {
+  await sleep(DELAY)
+  const list = readAll()
+  const target = list.find((p) => String(p.id) === String(postId))
+  if (!target) return { ok: false, reason: 'notfound' }
+
+  const topIndex = target.comments.findIndex((c) => String(c.id) === String(commentId))
+  if (topIndex !== -1) {
+    const [removed] = target.comments.splice(topIndex, 1)
+    const removedCount = 1 + (removed.replies?.length || 0)
+    target.commentCount = Math.max(0, target.commentCount - removedCount)
+    writeAll(list)
+    return { ok: true, post: target }
+  }
+
+  for (const parent of target.comments) {
+    const replyIndex = parent.replies.findIndex((r) => String(r.id) === String(commentId))
+    if (replyIndex !== -1) {
+      parent.replies.splice(replyIndex, 1)
+      target.commentCount = Math.max(0, target.commentCount - 1)
+      writeAll(list)
+      return { ok: true, post: target }
+    }
+  }
+
+  return { ok: false, reason: 'notfound' }
 }
 
 /** 删除帖子 */

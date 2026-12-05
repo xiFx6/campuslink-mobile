@@ -1,6 +1,6 @@
 <template>
-  <!-- 后台大屏：全屏宽屏布局 -->
-  <router-view v-if="route.meta.board" />
+  <!-- 后台大屏 / 管理端：全屏宽屏布局 -->
+  <router-view v-if="route.meta.board || route.meta.admin" />
 
   <!-- 学生端：手机容器布局 -->
   <div v-else class="phone-stage">

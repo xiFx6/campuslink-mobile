@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { isAdminLoggedIn } from '@/utils/adminAuth'
 
 const routes = [
   { path: '/', redirect: '/login' },
@@ -26,12 +27,28 @@ const routes = [
   { path: '/publish/activity', component: () => import('@/pages/PublishActivity.vue') },
 
   // 后台数据大屏（全屏宽屏）
-  { path: '/board', meta: { board: true }, component: () => import('@/pages/Dashboard.vue') }
+  { path: '/board', meta: { board: true }, component: () => import('@/pages/Dashboard.vue') },
+
+  // 管理端（桌面宽屏，需要登录）
+  { path: '/admin/login', meta: { admin: true }, component: () => import('@/pages/AdminLogin.vue') },
+  { path: '/admin', meta: { admin: true, adminAuth: true }, component: () => import('@/pages/Admin.vue') }
 ]
 
 const router = createRouter({
   history: createWebHistory(),
   routes
+})
+
+// 管理端登录守卫：未登录访问 /admin 跳登录页，已登录再访问登录页回管理端
+router.beforeEach((to) => {
+  const logged = isAdminLoggedIn()
+  if (to.meta.adminAuth && !logged) {
+    return { path: '/admin/login', query: { redirect: to.fullPath } }
+  }
+  if (to.path === '/admin/login' && logged) {
+    return { path: '/admin' }
+  }
+  return true
 })
 
 export default router
