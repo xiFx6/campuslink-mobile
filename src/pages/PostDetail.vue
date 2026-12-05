@@ -3,7 +3,9 @@
     <div class="navbar">
       <RouterLink class="back" to="/circle">‹</RouterLink>
       <span class="title">帖子详情</span>
-      <span class="nav-action">私信</span>
+      <span v-if="post && post.author.id === CURRENT_USER.id" class="nav-action nav-del" @click="handleDeletePost">⋯</span>
+      <span v-else-if="post" class="nav-action">私信</span>
+      <span v-else class="nav-action"></span>
     </div>
 
     <div v-if="loading" class="loading">加载中…</div>
@@ -22,12 +24,28 @@
           <span class="tag" v-if="post.type === 'vote'">投票</span>
         </div>
         <div class="post-text">{{ post.title }}，{{ post.content }}</div>
-        <div class="post-imgs" v-if="post.images.length">
-          <img class="ph" v-for="(img, i) in post.images" :key="i" :src="img" alt="" />
+        <div class="post-imgs" :class="`n${Math.min(post.images.length, 5)}`" v-if="post.images.length">
+          <el-image
+            v-for="(img, i) in post.images"
+            :key="i"
+            class="ph"
+            :src="img"
+            :preview-src-list="post.images"
+            :initial-index="i"
+            fit="cover"
+            preview-teleported
+            hide-on-click-modal
+            @click.stop
+          />
         </div>
-        <div class="votes" v-if="post.voteOptions.length">
-          <div class="vote" v-for="v in post.voteOptions" :key="v.name">
-            <div class="vt"><span>{{ v.name }}</span><span>{{ votePct(v) }}%</span></div>
+        <div class="votes" v-if="post.voteOptions.length" :class="{ exhausted: isExhausted() }">
+          <div class="vote-tip">每人可投 {{ post.maxVotesPerUser }} 票，你还剩 {{ remainVotes() }} 票</div>
+          <div class="vote" v-for="v in post.voteOptions" :key="v.id"
+               :class="{ voted: myVoteCount(v) > 0 }" @click="handleVote(v.id)">
+            <div class="vt">
+              <span>{{ v.name }}</span>
+              <span>{{ votePct(v) }}%<i v-if="myVoteCount(v)" class="mine">×{{ myVoteCount(v) }}</i></span>
+            </div>
             <div class="vbar"><i :style="{ width: votePct(v) + '%' }"></i></div>
           </div>
         </div>
@@ -44,9 +62,11 @@
           <img v-if="c.author?.avatar" class="avatar sm" :src="c.author.avatar" :alt="c.author?.name" />
           <div v-else class="avatar sm">{{ c.author?.name?.[0] }}</div>
           <div class="cm-body">
-            <div class="cm-name">{{ c.author?.name }}</div>
+            <div class="cm-top">
+              <span class="cm-name">{{ c.author?.name }}</span>
+              <span class="cm-time">{{ c.createdAt }}</span>
+            </div>
             <div class="cm-text">{{ c.content }}</div>
-            <div class="cm-time">{{ c.createdAt }}</div>
           </div>
         </div>
       </div>
@@ -61,11 +81,12 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { useRoute } from 'vue-router'
-import { ElMessage } from 'element-plus'
-import { getPostById, toggleLike, addComment } from '@/mock/postMock'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { getPostById, toggleLike, addComment, vote, removePost, CURRENT_USER } from '@/mock/postMock'
 
 const route = useRoute()
+const router = useRouter()
 const post = ref(null)
 const loading = ref(true)
 const sending = ref(false)
@@ -76,6 +97,18 @@ const votePct = (v) => {
   const total = (post.value?.voteOptions || []).reduce((sum, o) => sum + (o.count || 0), 0)
   return total ? Math.round(((v.count || 0) / total) * 100) : 0
 }
+
+/** 我在该选项上投了几票（按选项 id 查） */
+const myVoteCount = (v) => post.value?.myVotes?.[v.id] || 0
+
+/** 我已经用掉的投票次数 */
+const usedVotes = () => Object.values(post.value?.myVotes || {}).reduce((sum, n) => sum + (Number(n) || 0), 0)
+
+/** 我还剩几票 */
+const remainVotes = () => Math.max(0, (post.value?.maxVotesPerUser ?? 1) - usedVotes())
+
+/** 次数用完 → 投票条置灰 */
+const isExhausted = () => remainVotes() <= 0
 
 /** 首次进入显示 loading；点赞/评论后的刷新不整块闪烁 */
 const loadPost = async () => {
@@ -98,6 +131,36 @@ const handleLike = async () => {
     await loadPost()
   } catch (e) {
     ElMessage.error('操作失败，请稍后再试')
+  }
+}
+
+const handleVote = async (optionId) => {
+  if (!post.value) return
+  try {
+    const res = await vote(post.value.id, optionId)
+    if (!res.ok) {
+      if (res.reason === 'exhausted') return ElMessage.warning('你的投票次数已用完')
+      return ElMessage.warning('投票失败，请稍后再试')
+    }
+    await loadPost()
+  } catch (e) {
+    ElMessage.error('操作失败，请稍后再试')
+  }
+}
+
+const handleDeletePost = async () => {
+  if (!post.value) return
+  try {
+    await ElMessageBox.confirm('确定删除这条帖子？', '提示', { type: 'warning' })
+  } catch (e) {
+    return // 取消删除
+  }
+  try {
+    await removePost(post.value.id)
+    ElMessage.success('已删除')
+    router.back()
+  } catch (e) {
+    ElMessage.error('删除失败，请稍后再试')
   }
 }
 
@@ -128,29 +191,56 @@ const send = async () => {
 .loading { padding: 60px 0; text-align: center; font-size: 13px; color: var(--text-3); }
 .empty { padding: 80px 0; text-align: center; font-size: 14px; color: var(--text-3); }
 .empty .btn { margin-top: 16px; }
+.navbar .nav-del { cursor: pointer; font-size: 18px; line-height: 1; }
 .post-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .post-head .meta { flex: 1; }
 .post-head .avatar { object-fit: cover; }
 .post-head .meta b { font-size: 14px; display: block; }
 .post-head .meta span { font-size: 11px; color: var(--text-3); }
 .post-text { font-size: 14px; line-height: 1.7; margin-bottom: 10px; }
-.post-imgs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
-.post-imgs .ph { aspect-ratio: 1; object-fit: cover; }
+.post-imgs { display: grid; gap: 6px; margin-top: 8px; }
+.post-imgs.n1 { grid-template-columns: 1fr; width: 66%; }
+.post-imgs.n1 .ph { aspect-ratio: 4 / 3; }
+.post-imgs.n2 { grid-template-columns: repeat(2, 1fr); width: 66%; }
+.post-imgs.n2 .ph { aspect-ratio: 1; }
+.post-imgs.n3 { grid-template-columns: repeat(3, 1fr); }
+.post-imgs.n3 .ph { aspect-ratio: 1; }
+.post-imgs.n4 { grid-template-columns: repeat(2, 1fr); width: 66%; }
+.post-imgs.n4 .ph { aspect-ratio: 1; }
+.post-imgs.n5 { grid-template-columns: repeat(3, 1fr); }
+.post-imgs.n5 .ph { aspect-ratio: 1; }
+
+.post-imgs .ph {
+  display: block;
+  width: 100%;
+  object-fit: cover;
+  border-radius: 4px;
+}
 .votes { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 10px; }
-.vote { background: #F4F6FB; border-radius: 12px; padding: 10px 12px; }
+.vote-tip { font-size: 12px; color: var(--text-3); }
+.vote { background: #F4F6FB; border-radius: 12px; padding: 10px 12px; cursor: pointer; transition: background .15s; }
+.vote:hover { background: #EAF0FF; }
+.vote.voted { background: #EEF3FF; }
+.vote.voted .vt { color: var(--primary); font-weight: 600; }
+.vote .mine { font-style: normal; margin-left: 4px; color: var(--primary); font-weight: 600; }
+.votes.exhausted { opacity: .6; }
+.votes.exhausted .vote { cursor: not-allowed; }
+.votes.exhausted .vote:hover { background: #F4F6FB; }
 .vote .vt { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px; }
 .vote .vbar { height: 8px; background: #E2E8F2; border-radius: 4px; overflow: hidden; }
-.vote .vbar i { display: block; height: 100%; background: var(--primary); border-radius: 4px; }
+.vote .vbar i { display: block; width: 0; max-width: 100%; height: 100%; background: var(--primary); border-radius: 4px; }
 .post-foot { display: flex; gap: 22px; font-size: 12px; color: var(--text-3); border-top: 1px solid var(--line); padding-top: 12px; }
 .post-foot .like { cursor: pointer; }
 .post-foot .liked { color: var(--primary); font-weight: 600; }
-.cm-item .avatar { object-fit: cover; }
-.cm-time { font-size: 11px; color: var(--text-3); margin-top: 4px; }
-.cm-title { font-size: 15px; font-weight: 700; margin-bottom: 14px; }
-.cm-item { display: flex; gap: 10px; margin-bottom: 14px; }
-.cm-body { flex: 1; }
+.cm-title { font-size: 15px; font-weight: 700; margin-bottom: 4px; }
+.cm-item { display: flex; gap: 10px; padding: 12px 0; }
+.cm-item + .cm-item { border-top: 1px solid #f0f0f0; }
+.cm-item .avatar { width: 28px; height: 28px; object-fit: cover; }
+.cm-body { flex: 1; min-width: 0; }
+.cm-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .cm-name { font-size: 13px; font-weight: 600; }
-.cm-text { font-size: 13px; color: var(--text-2); margin-top: 3px; line-height: 1.6; }
+.cm-time { font-size: 11px; color: var(--text-3); flex-shrink: 0; }
+.cm-text { font-size: 14px; line-height: 1.6; color: var(--text-2); margin-top: 4px; }
 .comment-bar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 10px; padding: 12px 16px; background: #fff; border-top: 1px solid var(--line); }
 .comment-bar .el-input { flex: 1; }
 </style>

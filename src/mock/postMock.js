@@ -10,10 +10,14 @@ const DELAY = 300 // 模拟网络延迟，方便看 loading
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 /* ---------- 当前登录用户（mock） ---------- */
+/** 与 src/pages/Profile.vue 的「我的」页保持一致：
+ *  名字 = Profile.vue 第 7 行的「刘同学」
+ *  头像 = Profile.vue 第 5 行的文字头像「刘」（没有图片地址），
+ *         这里留空，页面会走 name[0] 的文字头像兜底，渲染出同样的「刘」 */
 export const CURRENT_USER = {
   id: 1001,
-  name: '刘溪溪',
-  avatar: 'https://api.dicebear.com/7.x/thumbs/svg?seed=liuxixi'
+  name: '刘同学',
+  avatar: ''
 }
 
 /* ---------- 种子数据：第一次打开时自动写入 ---------- */
@@ -72,6 +76,43 @@ function normalizePost(p) {
       ? { id: p.author.id, name: p.author.name, avatar: p.author.avatar }
       : { ...CURRENT_USER }
 
+  // 投票选项补齐唯一 id：同名选项必须能区分开。
+  // 老数据没有 id，用 `${name}_${index}` 按位置稳定生成，反复读取不会变。
+  const voteOptions = (Array.isArray(p.voteOptions) ? p.voteOptions : []).map((o, index) => ({
+    id: o.id != null ? o.id : `${o.name}_${index}`,
+    name: o.name ?? '',
+    count: Number(o.count) || 0
+  }))
+
+  // 每人可投次数：老数据缺省 1 票/人
+  const maxVotesPerUser =
+    Number.isFinite(p.maxVotesPerUser) && p.maxVotesPerUser >= 1
+      ? Math.floor(p.maxVotesPerUser)
+      : 1
+
+  // 我的投票记录：{ [optionId]: count }
+  const myVotes = {}
+  const rawMyVotes =
+    p.myVotes && typeof p.myVotes === 'object' && !Array.isArray(p.myVotes)
+      ? p.myVotes
+      : {}
+  for (const [key, count] of Object.entries(rawMyVotes)) {
+    const byId = voteOptions.find((o) => String(o.id) === String(key))
+    if (byId) {
+      myVotes[byId.id] = Number(count) || 0
+      continue
+    }
+    // 旧版 myVotes 以选项 name 为 key，按 name 反查对应选项的 id 再迁移
+    const byName = voteOptions.find((o) => o.name === key)
+    if (byName) myVotes[byName.id] = Number(count) || 0
+  }
+
+  // 更早一版只有 votedOption 记录投过哪一项，迁移成 1 票
+  if (!Object.keys(myVotes).length && p.votedOption) {
+    const byName = voteOptions.find((o) => o.name === p.votedOption)
+    if (byName) myVotes[byName.id] = 1
+  }
+
   return {
     id: p.id,
     type: p.type ?? 'normal',
@@ -79,11 +120,14 @@ function normalizePost(p) {
     content: p.content ?? '',
     tags: Array.isArray(p.tags) ? p.tags : [],
     images: Array.isArray(p.images) ? p.images : [],
-    voteOptions: Array.isArray(p.voteOptions) ? p.voteOptions : [],
+    voteOptions,
     author,
     likeCount: p.likeCount ?? 0,
     commentCount: p.commentCount ?? 0,
     liked: !!p.liked,
+    votedOption: p.votedOption ?? null,
+    maxVotesPerUser,
+    myVotes,
     createdAt: p.createdAt ?? '',
     comments: Array.isArray(p.comments) ? p.comments : []
   }
@@ -161,6 +205,9 @@ export async function createPost(payload) {
     likeCount: 0,
     commentCount: 0,
     liked: false,
+    votedOption: null,
+    maxVotesPerUser: payload.maxVotesPerUser, // 缺省由 normalizePost 兜底为 1
+    myVotes: {},
     createdAt: nowStr(),
     comments: []
   })
@@ -179,6 +226,29 @@ export async function toggleLike(id) {
   target.likeCount += target.liked ? 1 : -1
   writeAll(list)
   return target
+}
+
+/**
+ * 投票：给指定选项 +1 票
+ * 选项按唯一 id 匹配（同名选项也不会串票），myVotes 以 id 为 key
+ * 成功返回 { ok: true, post }，失败返回 { ok: false, reason }
+ */
+export async function vote(postId, optionId) {
+  await sleep(DELAY)
+  const list = readAll()
+  const target = list.find((p) => String(p.id) === String(postId))
+  if (!target) return { ok: false, reason: 'notfound' }
+  const option = target.voteOptions.find((o) => String(o.id) === String(optionId))
+  if (!option) return { ok: false, reason: 'notfound' }
+
+  const used = Object.values(target.myVotes || {}).reduce((sum, n) => sum + (Number(n) || 0), 0)
+  if (used >= target.maxVotesPerUser) return { ok: false, reason: 'exhausted' }
+
+  option.count = (option.count || 0) + 1
+  target.myVotes[option.id] = (target.myVotes[option.id] || 0) + 1
+  target.votedOption = option.name
+  writeAll(list)
+  return { ok: true, post: target }
 }
 
 /** 发表评论：追加到该帖 comments，并把 commentCount 同步 +1 */

@@ -67,6 +67,11 @@
           >
             + 添加选项
           </button>
+
+          <div class="vote-max">
+            <span class="vote-max-label">每人可投</span>
+            <el-input-number v-model="maxVotes" :min="1" :max="9" />
+          </div>
         </div>
       </div>
     </div>
@@ -76,12 +81,14 @@
 <script setup>
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { createPost } from '@/mock/postMock'
 import { compressImage } from '@/utils/image'
 
 const router = useRouter()
 const fileRef = ref(null)
 const isVote = ref(false)
+const maxVotes = ref(1)
 
 const form = ref({
   title: '',
@@ -122,13 +129,23 @@ const handleSubmit = async () => {
     return
   }
 
-  // 投票选项转成 postMock 的 { name, count }
+  // 投票选项转成 postMock 的 { id, name, count }，id 保证同名选项也能区分
+  const stamp = Date.now()
   const voteOptions = isVote.value
-    ? voteList.value.filter(v => v.label.trim()).map(v => ({ name: v.label.trim(), count: 0 }))
+    ? voteList.value
+        .filter(v => v.label.trim())
+        .map((v, index) => ({ id: `${stamp}_${index}`, name: v.label.trim(), count: 0 }))
     : []
 
   if (isVote.value && voteOptions.length < 2) {
     alert('投票至少填写两个有效选项')
+    return
+  }
+
+  // 选项名不能重复，否则票数会串到同一个选项上
+  const optionNames = voteOptions.map(v => v.name)
+  if (new Set(optionNames).size !== optionNames.length) {
+    ElMessage.warning('投票选项不能重名')
     return
   }
 
@@ -138,7 +155,8 @@ const handleSubmit = async () => {
     content: form.value.content,
     tags: [],
     images: form.value.imgs, // 已是 compressImage 压缩后的 base64
-    voteOptions
+    voteOptions,
+    maxVotesPerUser: isVote.value ? maxVotes.value : 1
   }
 
   try {
@@ -371,5 +389,14 @@ const handleSubmit = async () => {
   color: #2f6bff;
   border-radius: 10px;
   font-size: 14px;
+}
+
+.vote-max {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  font-size: 14px;
+  color: #333;
 }
 </style>

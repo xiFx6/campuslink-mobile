@@ -22,14 +22,31 @@
         <div v-else class="avatar sm">{{ p.author.name?.[0] }}</div>
         <div class="meta"><b>{{ p.author.name }}</b><span>{{ p.createdAt }}</span></div>
         <span class="tag" v-if="p.voteOptions.length">投票</span>
+        <span v-if="p.author.id === CURRENT_USER.id" class="post-del" @click.stop="handleDelete(p.id)">⋯</span>
       </div>
       <div class="post-text">{{ p.title }}，{{ p.content }}</div>
-      <div class="post-imgs" v-if="p.images.length">
-        <img class="ph" v-for="(img, i) in p.images" :key="i" :src="img" alt="" />
+      <div class="post-imgs" :class="`n${Math.min(p.images.length, 5)}`" v-if="p.images.length">
+        <el-image
+          v-for="(img, i) in p.images"
+          :key="i"
+          class="ph"
+          :src="img"
+          :preview-src-list="p.images"
+          :initial-index="i"
+          fit="cover"
+          preview-teleported
+          hide-on-click-modal
+          @click.stop
+        />
       </div>
-      <div class="votes" v-if="p.voteOptions.length">
-        <div class="vote" v-for="v in p.voteOptions" :key="v.name">
-          <div class="vt"><span>{{ v.name }}</span><span>{{ votePct(p, v) }}%</span></div>
+      <div class="votes" v-if="p.voteOptions.length" :class="{ exhausted: isExhausted(p) }" @click.stop>
+        <div class="vote-tip">每人可投 {{ p.maxVotesPerUser }} 票，你还剩 {{ remainVotes(p) }} 票</div>
+        <div class="vote" v-for="v in p.voteOptions" :key="v.id"
+             :class="{ voted: myVoteCount(p, v) > 0 }" @click="handleVote(p.id, v.id)">
+          <div class="vt">
+            <span>{{ v.name }}</span>
+            <span>{{ votePct(p, v) }}%<i v-if="myVoteCount(p, v)" class="mine">×{{ myVoteCount(p, v) }}</i></span>
+          </div>
           <div class="vbar"><i :style="{ width: votePct(p, v) + '%' }"></i></div>
         </div>
       </div>
@@ -43,8 +60,8 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
-import { getPosts, toggleLike } from '@/mock/postMock'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { getPosts, toggleLike, vote, removePost, CURRENT_USER } from '@/mock/postMock'
 
 const tabs = ['推荐', '关注', '我的发帖']
 const activeTab = ref('推荐')
@@ -64,6 +81,18 @@ const votePct = (p, v) => {
   const total = p.voteOptions.reduce((sum, o) => sum + (o.count || 0), 0)
   return total ? Math.round(((v.count || 0) / total) * 100) : 0
 }
+
+/** 我在该选项上投了几票（按选项 id 查） */
+const myVoteCount = (p, v) => p.myVotes?.[v.id] || 0
+
+/** 我已经用掉的投票次数 */
+const usedVotes = (p) => Object.values(p.myVotes || {}).reduce((sum, n) => sum + (Number(n) || 0), 0)
+
+/** 我还剩几票 */
+const remainVotes = (p) => Math.max(0, (p.maxVotesPerUser ?? 1) - usedVotes(p))
+
+/** 次数用完 → 投票条置灰 */
+const isExhausted = (p) => remainVotes(p) <= 0
 
 /** silent = true 时不显示整块 loading，用于点赞后的静默刷新 */
 const loadList = async ({ silent = false } = {}) => {
@@ -88,6 +117,34 @@ const handleLike = async (id) => {
     ElMessage.error('操作失败，请稍后再试')
   }
 }
+
+const handleVote = async (id, optionId) => {
+  try {
+    const res = await vote(id, optionId)
+    if (!res.ok) {
+      if (res.reason === 'exhausted') return ElMessage.warning('你的投票次数已用完')
+      return ElMessage.warning('投票失败，请稍后再试')
+    }
+    await loadList({ silent: true })
+  } catch (e) {
+    ElMessage.error('操作失败，请稍后再试')
+  }
+}
+
+const handleDelete = async (id) => {
+  try {
+    await ElMessageBox.confirm('确定删除这条帖子？', '提示', { type: 'warning' })
+  } catch (e) {
+    return // 取消删除
+  }
+  try {
+    await removePost(id)
+    ElMessage.success('已删除')
+    await loadList({ silent: true })
+  } catch (e) {
+    ElMessage.error('删除失败，请稍后再试')
+  }
+}
 </script>
 
 <style scoped>
@@ -107,14 +164,39 @@ const handleLike = async (id) => {
 .post-head .avatar { object-fit: cover; }
 .post-head .meta b { font-size: 14px; display: block; }
 .post-head .meta span { font-size: 11px; color: var(--text-3); }
+.post-del { font-size: 18px; line-height: 1; color: var(--text-3); cursor: pointer; padding: 0 4px; }
 .post-text { font-size: 14px; line-height: 1.6; margin-bottom: 10px; }
-.post-imgs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
-.post-imgs .ph { aspect-ratio: 1; object-fit: cover; }
+.post-imgs { display: grid; gap: 6px; margin-top: 8px; }
+.post-imgs.n1 { grid-template-columns: 1fr; width: 66%; }
+.post-imgs.n1 .ph { aspect-ratio: 4 / 3; }
+.post-imgs.n2 { grid-template-columns: repeat(2, 1fr); width: 66%; }
+.post-imgs.n2 .ph { aspect-ratio: 1; }
+.post-imgs.n3 { grid-template-columns: repeat(3, 1fr); }
+.post-imgs.n3 .ph { aspect-ratio: 1; }
+.post-imgs.n4 { grid-template-columns: repeat(2, 1fr); width: 66%; }
+.post-imgs.n4 .ph { aspect-ratio: 1; }
+.post-imgs.n5 { grid-template-columns: repeat(3, 1fr); }
+.post-imgs.n5 .ph { aspect-ratio: 1; }
+
+.post-imgs .ph {
+  display: block;
+  width: 100%;
+  object-fit: cover;
+  border-radius: 4px;
+}
 .votes { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 10px; }
-.vote { background: #F4F6FB; border-radius: 12px; padding: 10px 12px; }
+.vote-tip { font-size: 12px; color: var(--text-3); }
+.vote { background: #F4F6FB; border-radius: 12px; padding: 10px 12px; cursor: pointer; transition: background .15s; }
+.vote:hover { background: #EAF0FF; }
+.vote.voted { background: #EEF3FF; }
+.vote.voted .vt { color: var(--primary); font-weight: 600; }
+.vote .mine { font-style: normal; margin-left: 4px; color: var(--primary); font-weight: 600; }
+.votes.exhausted { opacity: .6; }
+.votes.exhausted .vote { cursor: not-allowed; }
+.votes.exhausted .vote:hover { background: #F4F6FB; }
 .vote .vt { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px; }
 .vote .vbar { height: 8px; background: #E2E8F2; border-radius: 4px; overflow: hidden; }
-.vote .vbar i { display: block; height: 100%; background: var(--primary); border-radius: 4px; }
+.vote .vbar i { display: block; width: 0; max-width: 100%; height: 100%; background: var(--primary); border-radius: 4px; }
 .post-foot { display: flex; gap: 22px; font-size: 12px; color: var(--text-3); }
 .post-foot .like { cursor: pointer; }
 .post-foot .liked { color: var(--primary); font-weight: 600; }
