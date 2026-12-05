@@ -30,7 +30,12 @@ const seedPosts = [
     likeCount: 12,
     commentCount: 3,
     liked: false,
-    createdAt: '2026-12-04 09:12:00'
+    createdAt: '2026-12-04 09:12:00',
+    comments: [
+      { id: 91001, author: { id: 3001, name: '溪溪', avatar: 'https://api.dicebear.com/7.x/thumbs/svg?seed=xixi' }, content: '四楼靠窗那排还有两个空位，快过来。', createdAt: '2026-12-04 09:20:11' },
+      { id: 91002, author: { id: 3002, name: '阿泽', avatar: 'https://api.dicebear.com/7.x/thumbs/svg?seed=aze' }, content: '刚路过，五楼倒是挺空的。', createdAt: '2026-12-04 09:26:40' },
+      { id: 91003, author: { id: 3003, name: '林小舟', avatar: 'https://api.dicebear.com/7.x/thumbs/svg?seed=linxz' }, content: '好的，我这就过去，谢谢！', createdAt: '2026-12-04 09:31:02' }
+    ]
   },
   {
     id: 9002,
@@ -48,22 +53,53 @@ const seedPosts = [
     likeCount: 5,
     commentCount: 1,
     liked: true,
-    createdAt: '2026-12-03 20:40:00'
+    createdAt: '2026-12-03 20:40:00',
+    comments: [
+      { id: 92001, author: { id: 3001, name: '溪溪', avatar: 'https://api.dicebear.com/7.x/thumbs/svg?seed=xixi' }, content: '投桌游一票，剧本杀也行。', createdAt: '2026-12-03 21:05:18' }
+    ]
   }
 ]
 
 /* ---------- 内部读写 ---------- */
+
+/**
+ * 统一帖子字段。老数据（缺 comments 等字段）读出来时自动补齐，
+ * 保证对外始终是同一套结构。
+ */
+function normalizePost(p) {
+  const author =
+    p.author && typeof p.author === 'object'
+      ? { id: p.author.id, name: p.author.name, avatar: p.author.avatar }
+      : { ...CURRENT_USER }
+
+  return {
+    id: p.id,
+    type: p.type ?? 'normal',
+    title: p.title ?? '',
+    content: p.content ?? '',
+    tags: Array.isArray(p.tags) ? p.tags : [],
+    images: Array.isArray(p.images) ? p.images : [],
+    voteOptions: Array.isArray(p.voteOptions) ? p.voteOptions : [],
+    author,
+    likeCount: p.likeCount ?? 0,
+    commentCount: p.commentCount ?? 0,
+    liked: !!p.liked,
+    createdAt: p.createdAt ?? '',
+    comments: Array.isArray(p.comments) ? p.comments : []
+  }
+}
+
 function readAll() {
   try {
     const raw = localStorage.getItem(POSTS_KEY)
     if (!raw) {
       localStorage.setItem(POSTS_KEY, JSON.stringify(seedPosts))
-      return [...seedPosts]
+      return seedPosts.map(normalizePost)
     }
-    return JSON.parse(raw)
+    return JSON.parse(raw).map(normalizePost)
   } catch (e) {
     console.warn('[mock] 数据损坏，重置为种子数据', e)
-    return [...seedPosts]
+    return seedPosts.map(normalizePost)
   }
 }
 
@@ -96,11 +132,24 @@ export async function getPosts({ page = 1, pageSize = 10, type = '' } = {}) {
   }
 }
 
+/**
+ * 按 id 取单条帖子
+ * id 可能是路由里的字符串，也可能是数字，统一按字符串比较
+ * 找不到返回 null
+ */
+export async function getPostById(id) {
+  await sleep(DELAY)
+  if (id === undefined || id === null) return null
+  const list = readAll()
+  const target = list.find((p) => String(p.id) === String(id))
+  return target ?? null
+}
+
 /** 发布帖子 */
 export async function createPost(payload) {
   await sleep(DELAY)
   const list = readAll()
-  const post = {
+  const post = normalizePost({
     id: Date.now(),
     type: payload.type,
     title: payload.title?.trim() ?? '',
@@ -112,8 +161,9 @@ export async function createPost(payload) {
     likeCount: 0,
     commentCount: 0,
     liked: false,
-    createdAt: nowStr()
-  }
+    createdAt: nowStr(),
+    comments: []
+  })
   list.unshift(post)
   writeAll(list)
   return post
@@ -123,7 +173,7 @@ export async function createPost(payload) {
 export async function toggleLike(id) {
   await sleep(120)
   const list = readAll()
-  const target = list.find((p) => p.id === id)
+  const target = list.find((p) => String(p.id) === String(id))
   if (!target) return null
   target.liked = !target.liked
   target.likeCount += target.liked ? 1 : -1
@@ -131,10 +181,30 @@ export async function toggleLike(id) {
   return target
 }
 
+/** 发表评论：追加到该帖 comments，并把 commentCount 同步 +1 */
+export async function addComment(postId, content) {
+  await sleep(DELAY)
+  const text = String(content ?? '').trim()
+  if (!text) return null
+  const list = readAll()
+  const target = list.find((p) => String(p.id) === String(postId))
+  if (!target) return null
+  const comment = {
+    id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    author: { ...CURRENT_USER },
+    content: text,
+    createdAt: nowStr()
+  }
+  target.comments.push(comment)
+  target.commentCount = target.commentCount + 1
+  writeAll(list)
+  return comment
+}
+
 /** 删除帖子 */
 export async function removePost(id) {
   await sleep(DELAY)
-  const list = readAll().filter((p) => p.id !== id)
+  const list = readAll().filter((p) => String(p.id) !== String(id))
   writeAll(list)
   return true
 }

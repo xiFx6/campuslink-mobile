@@ -75,8 +75,11 @@
 
 <script setup>
 import { ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { createPost } from '@/mock/postMock'
+import { compressImage } from '@/utils/image'
 
+const router = useRouter()
 const fileRef = ref(null)
 const isVote = ref(false)
 
@@ -95,17 +98,17 @@ const onFileChange = async (e) => {
   const files = Array.from(e.target.files || [])
 
   for (const f of files) {
-    const reader = new FileReader()
-    reader.readAsDataURL(f)
+    if (form.value.imgs.length >= 9) break
 
-    await new Promise(resolve => {
-      reader.onload = () => {
-        if (form.value.imgs.length < 9) {
-          form.value.imgs.push(reader.result)
-        }
-        resolve()
+    try {
+      // 压缩后再存：localStorage 只有 5MB，原图 base64 会直接撑爆
+      const { base64 } = await compressImage(f, { maxSize: 1080, quality: 0.7 })
+      if (form.value.imgs.length < 9) {
+        form.value.imgs.push(base64)
       }
-    })
+    } catch (err) {
+      alert(err.message || '图片处理失败')
+    }
   }
 
   if (fileRef.value) {
@@ -119,34 +122,32 @@ const handleSubmit = async () => {
     return
   }
 
-  let votes = null
+  // 投票选项转成 postMock 的 { name, count }
+  const voteOptions = isVote.value
+    ? voteList.value.filter(v => v.label.trim()).map(v => ({ name: v.label.trim(), count: 0 }))
+    : []
 
-  if (isVote.value) {
-    votes = voteList.value.filter(v => v.label.trim())
-
-    if (votes.length < 2) {
-      alert('投票至少填写两个有效选项')
-      return
-    }
+  if (isVote.value && voteOptions.length < 2) {
+    alert('投票至少填写两个有效选项')
+    return
   }
 
   const payload = {
-    id: Date.now(),
-    author: '测试用户',
-    college: '计算机学院',
-    verified: true,
+    type: isVote.value ? 'vote' : 'normal',
     title: form.value.title,
     content: form.value.content,
-    imgs: form.value.imgs,
-    votes,
-    likes: 0,
-    comments: 0,
-    stars: 0
+    tags: [],
+    images: form.value.imgs, // 已是 compressImage 压缩后的 base64
+    voteOptions
   }
 
-  await createPost(payload)
-  alert('发布成功！')
-  $router.push('/circle')
+  try {
+    await createPost(payload)
+    alert('发布成功！')
+    router.push('/circle')
+  } catch (err) {
+    alert(err.message || '发布失败，请稍后再试')
+  }
 }
 </script>
 
